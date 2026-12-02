@@ -5,12 +5,38 @@ import { guidedGrainSteps, grainMeasuringStep } from '../../cooking-guide.js';
 // dish; one portion is 90 g of grain (80 g of oats).
 const grainCooked = (c) => c.profile.grainCooking;
 const cans = ['stew', 'tuna', 'chickpeas', 'peas', 'corn'];
+// Mayonnaise, sriracha and nori go into the bowl just before eating, never into the pot or jar.
+const toppings = ['mayo', 'sriracha', 'nori'];
+const bowlTopping = {
+  requires: ['rice', 'couscous'],
+  reason: 'Майонез, шрирачу и нори кладут в миску риса или кускуса.',
+};
+const couscousBoil = (c) =>
+  toppings.some((id) => c.moduleIds.has(id))
+    ? 'В кастрюле доведите питьевую воду до кипения вместе с выбранными консервами и сухими добавками: консервы — без жидкости, сухие лук и пряности — сразу. Майонез, шрирачу и нори не варите: их кладут в миску перед едой.'
+    : 'В кастрюле доведите питьевую воду до кипения вместе со всеми выбранными добавками: консервы — без жидкости, сухие лук и пряности — сразу.';
 
+// The serve phase comes last and keeps the toppings in one order, whatever the reader picked first.
 const GRAIN_STEPS = [
   {
     phase: 'add',
     when: (c) => c.base === 'oats' && !c.profile.thermos && cans.some((id) => c.moduleIds.has(id)),
     text: 'Добавьте все выбранные консервы целиком, рыбу и овощи без жидкости, и полностью прогрейте.',
+  },
+  {
+    phase: 'serve',
+    when: (c) => c.moduleIds.has('mayo'),
+    text: 'Перед едой разложите крупу по мискам и вмешайте майонез из состава — примерно две столовые ложки на миску; в кастрюлю или термос его не кладут. Крупу с майонезом съешьте сразу и не оставляйте на следующую вахту.',
+  },
+  {
+    phase: 'serve',
+    when: (c) => c.moduleIds.has('sriracha'),
+    text: 'Добавьте шрирачу сверху, начиная с половины чайной ложки: острота у марок разная. Бутылку можно поставить на стол, чтобы каждый добавил себе сам.',
+  },
+  {
+    phase: 'serve',
+    when: (c) => c.moduleIds.has('nori'),
+    text: 'Нори подавайте к самой еде: сухими руками порвите листы на полоски и посыпьте сверху или заворачивайте в кусочки листа по ложке крупы, как маленькие роллы. Над паром нори быстро теряет хруст.',
   },
 ];
 // A rice or buckwheat base: water by the mug rule and the guided grain method.
@@ -42,8 +68,9 @@ const preheat = {
   phase: 'boil',
   text: 'Прогрейте пищевой термос: налейте в него кипяток почти доверху, закройте и оставьте на 5 минут. Эту воду потом можно пустить на чай или мытьё посуды.',
 };
+// Last of all, after any toppings: the three hours count from closing the jar.
 const eatHot = {
-  phase: 'finish',
+  phase: 'serve',
   text: 'Ешьте, пока каша горячая, — в течение 3 часов после того, как закрыли термос. Если она стала лишь тёплой, доешьте сразу и в следующий раз заполняйте термос плотнее; на следующую вахту не оставляйте.',
 };
 const inThermos = (method, time, burner, steps) => ({
@@ -130,10 +157,7 @@ export function createGrainGenerator({ i, r, aroma, tomato, fish, meat }) {
             burner: 5,
             tip: 'Кускус не равен рису по способу готовки: его запаривают после выключения огня.',
             steps: [
-              {
-                phase: 'boil',
-                text: 'В кастрюле доведите питьевую воду до кипения вместе со всеми выбранными добавками: консервы — без жидкости, сухие лук и пряности — сразу.',
-              },
+              { phase: 'boil', text: couscousBoil },
               {
                 phase: 'cook',
                 text: 'Выключите огонь, всыпьте кускус и добавьте масло. Проверьте соотношение воды и кускуса на упаковке: для некоторых марок нужно больше воды.',
@@ -203,6 +227,13 @@ export function createGrainGenerator({ i, r, aroma, tomato, fish, meat }) {
             legacyId: 'rice-corn',
           },
           {
+            name: 'Острый рис с тунцом и нори',
+            base: 'rice',
+            modules: ['tuna', 'mayo', 'sriracha', 'nori'],
+            slug: 'spicy-tuna-rice',
+            tip: 'Рецепт из соцсетей, приспособленный к камбузу без холодильника: майонез берите в порционных саше, нори держите сухими до последней минуты. В свежую погоду возьмите кускус: рис в термосе не готовим.',
+          },
+          {
             name: 'Гречка с мясом и морковью',
             base: 'buckwheat',
             modules: ['stew', 'carrot'],
@@ -225,7 +256,7 @@ export function createGrainGenerator({ i, r, aroma, tomato, fish, meat }) {
           { name: 'Несладкая овсянка', base: 'oats', modules: [], legacyId: 'savory-oats' },
           { name: 'Овсянка с рыбой', base: 'oats', modules: ['tuna'] },
         ],
-        phases: ['boil', 'cook', 'add', 'finish'],
+        phases: ['boil', 'cook', 'add', 'finish', 'serve'],
         steps: GRAIN_STEPS,
         // A substitute keeps the liquid of what it replaces in couscous and oats;
         // rice and buckwheat count their water by the mug rule.
@@ -389,10 +420,7 @@ export function createGrainGenerator({ i, r, aroma, tomato, fish, meat }) {
               17,
               5,
               [
-                {
-                  phase: 'boil',
-                  text: 'В кастрюле доведите питьевую воду до кипения вместе со всеми выбранными добавками: консервы — без жидкости, сухие лук и пряности — сразу.',
-                },
+                { phase: 'boil', text: couscousBoil },
                 {
                   phase: 'cook',
                   text: 'Слейте воду из термоса, насыпьте в него кускус, добавьте масло и сразу залейте кипящей водой со всеми добавками. Перемешайте и плотно закройте.',
@@ -496,6 +524,24 @@ export function createGrainGenerator({ i, r, aroma, tomato, fish, meat }) {
               text: 'Вмешайте весь сыр в горячую овсянку, как только откроете термос. Сыр сохранять в холоде до этой готовки.',
             },
           ],
+        },
+        {
+          id: 'mayo',
+          label: 'Майонез',
+          ingredients: [i('mayo', 30)],
+          ...bowlTopping,
+        },
+        {
+          id: 'sriracha',
+          label: 'Шрирача',
+          ingredients: [i('sriracha', 1, 'ч. л.')],
+          ...bowlTopping,
+        },
+        {
+          id: 'nori',
+          label: 'Нори',
+          ingredients: [i('nori', 2, 'шт.')],
+          ...bowlTopping,
         },
         {
           id: 'seasoning',

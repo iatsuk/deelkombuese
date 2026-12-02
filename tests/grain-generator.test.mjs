@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { recipeById } from '../src/data.js';
+import { recipeById, productById } from '../src/data.js';
 import {
   prepareRecipe,
   recipeSteps,
@@ -9,7 +9,9 @@ import {
   choicesForSelection,
   migrateRecipeEntry,
   normalizeSelection,
+  seaVariant,
 } from '../src/model.js';
+import { dishSlug } from '../src/generator-engine.js';
 import { buildTrip } from '../src/planner.js';
 
 const grain = recipeById['grain-generator'];
@@ -98,4 +100,61 @@ test('A passage takes grain lunches and savoury oats for breakfast', () => {
   assert.equal(title(entry(7, 'lunch')), 'Кускус с нутом');
   assert.equal(title(entry(5, 'breakfast')), 'Несладкая овсянка');
   assert.deepEqual(entry(5, 'breakfast').modules, []);
+});
+
+// Mayonnaise, sriracha and nori go into the bowl just before eating: never into the pot or the
+// jar, always in one order, and with no water, gas or minutes of their own.
+test('Spicy tuna rice tops the bowl after the grain is cooked', () => {
+  const toppings = ['nori', 'sriracha', 'mayo'];
+  const dish = prepared('rice', [...toppings, 'tuna']);
+  const plain = prepared('rice', ['tuna']);
+  assert.equal(dish.title, 'Острый рис с тунцом и нори');
+  assert.equal(
+    dishSlug(
+      grain,
+      grain.generator.dishes.find((d) => d.name === dish.title),
+    ),
+    'spicy-tuna-rice',
+  );
+  assert.match(dish.tip, /рис в термосе не готовим/);
+  for (const key of ['water', 'time', 'burner', 'active']) assert.equal(dish[key], plain[key], key);
+  // 30 g of mayonnaise, a teaspoon of sriracha and two nori sheets of about 3 g each.
+  assert.equal(dish.yieldGrams - plain.yieldGrams, 40);
+  assert.deepEqual(productById.nori.retail, { size: 10, unit: 'шт.' });
+
+  // Picked in reverse, the toppings still follow the resting grain as mayo, sriracha, nori.
+  const steps = recipeSteps(grain, { technique: 'rice' }, [...toppings, 'tuna']);
+  const at = (pattern) => steps.findIndex((step) => pattern.test(step));
+  const order = [/разрыхлите ложкой и подавайте/, /вмешайте майонез/, /шрирачу сверху/, /^Нори/];
+  assert.deepEqual(
+    order.map(at),
+    order.map(at).toSorted((a, b) => a - b),
+  );
+  assert.equal(at(/^Нори/), steps.length - 1);
+
+  // Couscous does not boil them; in a thermos the three-hour rule closes the recipe.
+  const couscous = recipeSteps(grain, { technique: 'couscous' }, ['tuna', 'mayo']);
+  assert.match(couscous[0], /не варите/);
+  assert.doesNotMatch(recipeSteps(grain, { technique: 'couscous' }, ['tuna'])[0], /Майонез/);
+  const jar = recipeSteps(grain, { technique: 'couscous' }, ['tuna', 'mayo', 'thermos']);
+  assert.ok(jar.findIndex((s) => /вмешайте майонез/.test(s)) < jar.length - 1);
+  assert.match(jar.at(-1), /в течение 3 часов/);
+});
+
+test('The toppings stay with rice and couscous, and heavy weather keeps them on couscous', () => {
+  const reason = /миску риса или кускуса/;
+  for (const technique of ['buckwheat', 'oats'])
+    for (const id of ['mayo', 'sriracha', 'nori'])
+      assert.match(optionBlocked(grain, { technique }, [], id), reason, `${technique} ${id}`);
+  assert.equal(optionBlocked(grain, { technique: 'couscous' }, ['tuna'], 'nori'), null);
+  assert.deepEqual(normalizeSelection(grain, { technique: 'buckwheat' }, ['tuna', 'mayo']), [
+    'tuna',
+  ]);
+  const modules = ['tuna', 'mayo', 'sriracha', 'nori'];
+  const heavy = seaVariant(grain, { choices: { technique: 'rice' }, modules }, 'heavy', [
+    'mayo',
+    'nori',
+  ]);
+  assert.equal(heavy.choices.technique, 'couscous');
+  assert.deepEqual(heavy.modules, modules);
 });
